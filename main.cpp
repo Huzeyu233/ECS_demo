@@ -4,6 +4,7 @@
 #include<array>
 #include<unordered_map>
 #include<cstddef>
+#include<set>
 
 
 
@@ -26,57 +27,71 @@ struct Transform
 	quat rotation;
 };
 
+// one component is one property of a entity,like velocity, accelerate,coordinate
 using Component_Type = std::uint8_t;//8位，1字节
 const Component_Type MAX_COMPONENTS = 32;
 
+//signature of the component status 
 using Signature = std::bitset<MAX_COMPONENTS>;//用bitset表示每个entity的每个组件状态（1有，0无）
 
 
 //the manager of all data前期工作，未涉及system运行时
 class Entity_Manager {
+
 private:
-	std::queue<Entity> mAvailable_Entites{};//未活动中的entity，m refer it is a member variable
-	std::array<Signature, MAX_ENTITES> mSignatures{};
+	std::queue<Entity> mAvailable_Entites{};//未活动中的entity，m refer it is a member variable,或者说待处理单位
+	std::array<Signature, MAX_ENTITES> mSignatures{};// the component signature of every entity
 	std::uint32_t mLiving_Entity_Count{};//活动中的entity数量
 public:
+
 	Entity_Manager() {
 		for (Entity id = 0;id < MAX_ENTITES;++id) {
 			mAvailable_Entites.push(id);
 		}
 	}
+
 	Entity Creat_Entity() {
 		Entity id = mAvailable_Entites.front();//！！！直接根据列首创建，不特殊！！！
 		mAvailable_Entites.pop();//删除queue的首元素
 		++mLiving_Entity_Count;
 		return id;
 	}
+
 	void Destroy_Entity(Entity id) {
 		mSignatures[id].reset();//reset 清零化
-		mAvailable_Entites.push(id);
+		mAvailable_Entites.push(id);//重新加入待处理单位
 		--mLiving_Entity_Count;
 	}
+	
 	void Set_Signature(Entity id , Signature signature) {
 		mSignatures[id] = signature;
 	}
+
 	Signature Get_Signature(Entity id) {
 		return mSignatures[id];
 	}
 };
 
+
+//every enetity's one certain component array
 class IComponent_Array {
 public:
 	virtual ~IComponent_Array() = default;
 	virtual void Destory_Entity(Entity id) = 0;//纯虚函数必须由子类override
 };
 
+// T is the type of component 
 template<typename T>
 class Compont_Array :public ICompont_Array {
+
 private:
 	std::array<T, MAX_ENTITES> mComponent_Array;
-	size_t mSize;
+	size_t mSize;//sizet is the array subscript standard type
 	std::unordered_map<Entity, size_t> mEntity_to_Index;//hash table 查找时间复杂度为O(1)
 	std::unordered_map<size_t, Entity> mIndex_to_Entity;
+
 public:
+
 	void Insert_Data(Entity entity, T component) {
 		size_t new_index = mSize;
 		mEntity_to_Index[entity] = new_index;
@@ -84,8 +99,87 @@ public:
 		mComponent_Array[new_index] = component;
 		++mSize;
 	}
-	void Remove_Data(Entity entity) {
 
+	void Remove_Data(Entity entity) {
+		//保证数据紧凑，删除一个entity后，最后一个entity的数据移动到被删除的位置
+
+		//update component array
+		size_t index_of_removed_entity = mEntity_to_Index[entity];
+		size_t index_of_last_element = mSize - 1;
+		mComponent_Array[index_of_removed_entity] = mComponent_Array[index_of_last_element];
+		//update the two maps
+		Entity entity_of_last_element = mIndex_to_Entity[index_of_last_element];
+		mEntity_to_Index[entity_of_last_element] = index_of_removed_entity;
+		mIndex_to_Entity[index_of_removed_entity] = entity_of_last_element;
+		mEntity_to_Index.erase(entity);
+		mIndex_to_Entity.erase(index_of_last_element);
+
+		--mSize;
 	}
 
+	T& Get_Data(Entity entity) {
+		return mComponent_Array[mEntity_to_Index[entity]];
+	}
+
+	void Destory_Entity(Entity entity) override {
+		if (mEntity_to_Index.find(entity) != mEntity_to_Index.end()) {
+			Remove_Data(entity);
+		}
+	}
 };
+
+class Component_Manager {
+private:
+	template<typename T>
+	std::shared_ptr<Compont_Array<T>> Get_Component_Array() {
+		const char* type_name = typeid(T).name();
+		return std::static_pointer_cast<Compont_Array<T>>(mComponent_Arrays[type_name]);
+	}
+	Component_Type mNext_Component_Type{};
+	std::unordered_map<const char*, Component_Type> mComponent_Types{};
+	std::unordered_map<const char*, std::shared_ptr<IComponent_Array>> mComponent_Arrays{};
+public:
+	template<typename T>
+	void Register_Component() {
+		const char* type_name = typeid(T).name();
+		mComponent_Types.insert({ type_name,mNext_Component_Type });
+		mComponent_Arrays.insert({ type_name,std::make_shared<Compont_Array<T>>() });
+		++mNext_Component_Type;
+	}
+	template<typename T>
+	Component_Type Get_Component_Type() {
+		const char* type_name = typeid(T).name();
+		return mComponent_Types[type_name];
+	}
+	template<typename T>
+	void Add_Component(Entity entity, T component) {
+		Get_Component_Array<T>()->Insert_Data(entity, component);
+	}
+	template<typename T>
+	void Remove_Component(Entity entity) {
+		Get_Component_Array<T>()->Remove_Data(eneity);
+	}
+	template<typename T>
+	T& Get_Component(Entity entity) {
+		return Get_Component_Array<T>()->Get_Data(enetity);
+	}
+	void Entity_Destroyed(Entity entity) {
+		for (auto const& pair : mComponent_Arrays) {
+			auto const& component = pair.second;
+			component->Destory_Entity(entity);
+		}
+	}
+};
+
+//System
+class System {
+public:
+	std::set<Entity> mEntities;
+};
+
+class System_Manager {
+private:
+
+};
+
+
