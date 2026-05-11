@@ -28,7 +28,7 @@ struct Transform
 };
 
 // one component is one property of a entity,like velocity, accelerate,coordinate
-using Component_Type = std::uint8_t;//8位，1字节
+using Component_Type = std::uint8_t;//8位，1字节，就是一个属性的编号，用来索引signature的，比如velocity对应1，就是signature[1]
 const Component_Type MAX_COMPONENTS = 32;
 
 //signature of the component status 
@@ -80,7 +80,7 @@ public:
 	virtual void Destory_Entity(Entity id) = 0;//纯虚函数必须由子类override
 };
 
-// T is the type of component 
+// T is the type of component ,class template cannot creat object
 template<typename T>
 class Compont_Array :public ICompont_Array {
 
@@ -128,24 +128,35 @@ public:
 	}
 };
 
+
+
 class Component_Manager {
+
 private:
-	template<typename T>
+
+	Component_Type mNext_Component_Type{};//{}是现代c++初始化值作用，相当于mNext_Component_Type=0
+
+	std::unordered_map<const char*, Component_Type> mComponent_Types{};//名字去对应编号
+	//用名字索引component array 指针
+	std::unordered_map<const char*, std::shared_ptr<IComponent_Array>> mComponent_Arrays{};//名字对应数据容器
+
+	//根据componrnt类型名称返回component array 指针
+	template<typename T>// T is the conponent type
 	std::shared_ptr<Compont_Array<T>> Get_Component_Array() {
 		const char* type_name = typeid(T).name();
 		return std::static_pointer_cast<Compont_Array<T>>(mComponent_Arrays[type_name]);
 	}
-	Component_Type mNext_Component_Type{};
-	std::unordered_map<const char*, Component_Type> mComponent_Types{};
-	std::unordered_map<const char*, std::shared_ptr<IComponent_Array>> mComponent_Arrays{};
+
 public:
+
 	template<typename T>
 	void Register_Component() {
 		const char* type_name = typeid(T).name();
 		mComponent_Types.insert({ type_name,mNext_Component_Type });
-		mComponent_Arrays.insert({ type_name,std::make_shared<Compont_Array<T>>() });
+		mComponent_Arrays.insert({ type_name,std::make_shared<Compont_Array<T>>() });//()是调用构造函数，创建对象
 		++mNext_Component_Type;
 	}
+
 	template<typename T>
 	Component_Type Get_Component_Type() {
 		const char* type_name = typeid(T).name();
