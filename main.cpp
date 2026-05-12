@@ -136,7 +136,7 @@ private:
 
 	Component_Type mNext_Component_Type{};//{}是现代c++初始化值作用，相当于mNext_Component_Type=0
 
-	std::unordered_map<const char*, Component_Type> mComponent_Types{};//名字去对应编号
+	std::unordered_map<const char*, Component_Type> mComponent_Types{};//名字去对应编号(signature的索引)
 	//用名字索引component array 指针
 	std::unordered_map<const char*, std::shared_ptr<IComponent_Array>> mComponent_Arrays{};//名字对应数据容器
 
@@ -164,6 +164,7 @@ public:
 	}
 	template<typename T>
 	void Add_Component(Entity entity, T component) {
+		
 		Get_Component_Array<T>()->Insert_Data(entity, component);
 	}
 	template<typename T>
@@ -217,7 +218,7 @@ public:
 			auto& type = pair.first;
 			auto& system = pair.second;
 			auto& systemsignature = mSignatures[type];
-			//位与运算
+			//位与运算 全一才为1 对于bitset很好用
 			if ((entitysignature & systemsignature)==systemsignature) {
 				system->mEntities.insert(entity);
 			}
@@ -226,8 +227,67 @@ public:
 			}
 		}
 	}
-
-
 };
+//the coordinator
+class coordinator {
 
+private:
+	std::unique_ptr<Entity_Manager> mEntity_Manager;
+	std::unique_ptr<Component_Manager> mComponent_Manager;
+	std::unique_ptr<System_Manager> mSystem_Manager;
+public:
+	void Init() {
+		mEntity_Manager = std::make_unique<Entity_Manager>();
+		mComponent_Manager = std::make_unique<Component_Manager>();
+		mSystem_Manager = std::make_unique<System_Manager>();
+
+	}
+	//method for Entity
+	Entity Creat_Entity() {
+		mEntity_Manager->Creat_Entity();
+	}
+	void Destory_Entity(Entity entity) {
+		mEntity_Manager->Destroy_Entity(entity);
+		mComponent_Manager->Entity_Destroyed(entity);
+		mSystem_Manager->Destroyed_Entity(entity);
+	}
+	//method for comsponent
+	 template<typename T>
+	 void Register_Component() {
+		 mComponent_Manager->Register_Component<T>();
+	 }
+	 template<typename T>
+	 void Add_Component(Entity entity, T component) {
+		 mComponent_Manager->Add_Component<T>(entity, component);
+		 auto signature = mEntity_Manager->Get_Signature(entity);
+		 signature.set(mComponent_Manager->Get_Component_Type<T>(), true);
+		 mEntity_Manager->Set_Signature(entity, signature);
+		 mSystem_Manager->Entity_Signature_Changed(entity, signature);
+	 }
+	 template<typename T>
+	 void Remove_Component(Entity entity) {
+		 mComponent_Manager->Remove_Component<T>(entity);
+		 auto signature = mEntity_Manager->Get_Signature(entity);
+		 signature.set(mComponent_Manager->Get_Component_Type<T>(), false);
+		 mEntity_Manager->Set_Signature(entity, signature);
+		 mSystem_Manager->Entity_Signature_Changed(entity, signature);
+	 }
+	 template<typename T>
+	 T& Get_Component(Entity entity) {
+		 return mComponent_Manager->Get_Component<T>(entity);
+	 }
+	 template<typename T>
+	 Component_Type Get_Component_Type() {
+		 return mComponent_Manager->Get_Component_Type<T>();
+	 }
+	//method for system
+	 template<typename T>
+	 std::shared_ptr<T> Register_System() {
+		 return mSystem_Manager->Register_System<T>();
+	 }
+	 template<typename T>
+	 void System_Signature(Signature signature) {
+		 mSystem_Manager->Set_Signature<T>(signature);
+	 }
+};
 
