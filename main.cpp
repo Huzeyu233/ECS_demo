@@ -185,11 +185,48 @@ public:
 //System
 class System {
 public:
-	std::set<Entity> mEntities;
+	std::set<Entity> mEntities;//if trying to isert when it's already in,it does nothing.that's the reason use set rather than list
 };
 
 class System_Manager {
 private:
+	std::unordered_map<const char*, Signature> mSignatures{};
+	std::unordered_map<const char*, std::shared_ptr<System>> mSystems{};
+public:
+	template<typename T>
+	std::shared_ptr<T> Register_System() {
+		const char* thetypename = typeid(T).name();
+		auto system = std::make_shared<T>();
+		mSystems.insert({ thetypename,system });
+		return system;
+	}
+	
+	template<typename T>
+	void Set_Signature(Signature signature) {
+		const char* thetypename = typeid(T).name();
+		mSignatures.insert({ thetypename,signature });
+	}
+	void Destroyed_Entity(Entity entity) {
+		for (auto const& pair : mSystems) {
+			auto system = pair.second;
+			system->mEntities.erase(entity);
+		}
+	}
+	void Entity_Signature_Changed(Entity entity, Signature entitysignature) {
+		for (auto const& pair : mSystems) {
+			auto& type = pair.first;
+			auto& system = pair.second;
+			auto& systemsignature = mSignatures[type];
+			//位与运算
+			if ((entitysignature & systemsignature)==systemsignature) {
+				system->mEntities.insert(entity);
+			}
+			else {
+				system->mEntities.erase(entity);
+			}
+		}
+	}
+
 
 };
 
